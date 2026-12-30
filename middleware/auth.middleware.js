@@ -24,6 +24,9 @@ const authenticate = async (req, res, next) => {
     if (!user.isActive) {
       return unauthorizedResponse(res, "Account deactivated");
     }
+    if (user.isTokenStale(decoded.iat)) {
+      return unauthorizedResponse(res, "Session expired");
+    }
 
     req.auth = {
       userId: user._id,

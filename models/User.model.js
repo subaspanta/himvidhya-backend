@@ -44,6 +44,10 @@ const userSchema = new mongoose.Schema(
     },
     resetPasswordOTP: String,
     resetPasswordOTPExpires: Date,
+    resetPasswordOTPAttempts: {
+      type: Number,
+      default: 0,
+    },
     passwordChangedAt: Date,
     roleChangedAt: Date,
   },
@@ -73,6 +77,13 @@ userSchema.methods.comparePassword = async function (enteredPassword) {
   return await bcrypt.compare(enteredPassword, this.passwordHash);
 };
 
+// True when a JWT was issued before the last password change.
+// `issuedAt` is the token's `iat` claim, in whole seconds.
+userSchema.methods.isTokenStale = function (issuedAt) {
+  if (!this.passwordChangedAt) return false;
+  return issuedAt < Math.floor(this.passwordChangedAt.getTime() / 1000);
+};
+
 // Remove sensitive fields when serializing to JSON
 userSchema.methods.toJSON = function () {
   const obj = this.toObject();
@@ -80,6 +91,7 @@ userSchema.methods.toJSON = function () {
   delete obj.refreshToken;
   delete obj.resetPasswordOTP;
   delete obj.resetPasswordOTPExpires;
+  delete obj.resetPasswordOTPAttempts;
   delete obj.passwordChangedAt;
   delete obj.roleChangedAt;
   delete obj.__v;
