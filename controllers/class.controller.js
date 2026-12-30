@@ -117,7 +117,7 @@ const getTeacherJoinRequestsCountController = asyncHandler(async (req, res) => {
 
 // Get all classes the current user is part of
 const getMyClassesController = asyncHandler(async (req, res) => {
-  const classes = await getMyClassesService(req.auth.userId);
+  const classes = await getMyClassesService(req.auth.userId, req.query.q);
 
   return successResponse(res, { classes }, "Classes retrieved successfully");
 });

@@ -218,7 +218,7 @@ student member.
 | Method | Path                                    | Access    | Purpose                        |
 | ------ | --------------------------------------- | --------- | ------------------------------ |
 | POST   | `/classes`                              | Teacher   | Create a class                 |
-| GET    | `/classes`                              | Logged in | List my classes                |
+| GET    | `/classes`                              | Logged in | List my classes; `?q=` searches name and subject |
 | GET    | `/classes/:id`                          | Member    | Get class details              |
 | PATCH  | `/classes/:classId`                     | Owner     | Edit a class                   |
 | POST   | `/classes/:classId/archive`             | Owner     | Make a class read-only         |

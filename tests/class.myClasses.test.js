@@ -2,6 +2,7 @@ import request from "supertest";
 import mongoose from "mongoose";
 import {MongoMemoryServer} from "mongodb-memory-server";
 import app from "../server.js";
+import ClassMember from "../models/ClassMember.model.js";
 
 let mongod;
 
@@ -141,5 +142,88 @@ describe("GET /api/v1/classes", () => {
       code: mutationCard.code,
       status: mutationCard.status,
     });
+  });
+});
+
+describe("GET /api/v1/classes?q=", () => {
+  let teacher;
+  let student;
+
+  const search = async (agent, query) => {
+    const res = await agent.get("/api/v1/classes").query(query);
+    expect(res.status).toBe(200);
+    return res.body.data.classes.map((c) => c.name).sort();
+  };
+
+  const register = async (email, role) => {
+    const agent = request.agent(app);
+    const res = await agent.post("/api/v1/auth/register").send({
+      name: "Search User",
+      email,
+      password: "Passw0rd!",
+      role,
+    });
+    expect(res.status).toBe(201);
+    return { agent, id: res.body.data.user._id };
+  };
+
+  const createClass = async (agent, name, subject) => {
+    const res = await agent.post("/api/v1/classes").send({ name, subject });
+    expect(res.status).toBe(201);
+    return res.body.data.class.id;
+  };
+
+  beforeAll(async () => {
+    ({ agent: teacher } = await register("search-t@example.com", "teacher"));
+    const algebraId = await createClass(teacher, "Algebra One", "Maths");
+    await createClass(teacher, "Cell Biology", "Science");
+    await createClass(teacher, "C++ (Intro)", "Computing");
+
+    const other = await register("search-other@example.com", "teacher");
+    await createClass(other.agent, "Algebra Private", "Maths");
+
+    const learner = await register("search-s@example.com", "student");
+    student = learner.agent;
+    await ClassMember.create({
+      classId: algebraId,
+      userId: learner.id,
+      status: "active",
+    });
+  });
+
+  it("matches part of the name in any letter case", async () => {
+    expect(await search(teacher, { q: "  aLGe " })).toEqual(["Algebra One"]);
+  });
+
+  it("matches the subject", async () => {
+    expect(await search(teacher, { q: "science" })).toEqual(["Cell Biology"]);
+  });
+
+  it("treats special characters as plain text", async () => {
+    expect(await search(teacher, { q: ".*" })).toEqual([]);
+    expect(await search(teacher, { q: "C++ (" })).toEqual(["C++ (Intro)"]);
+  });
+
+  it("searches only classes the user belongs to", async () => {
+    expect(await search(student, { q: "maths" })).toEqual(["Algebra One"]);
+    expect(await search(student, { q: "biology" })).toEqual([]);
+  });
+
+  it.each([
+    ["missing", {}],
+    ["blank", { q: "   " }],
+    ["not text", { "q[$ne]": "x" }],
+  ])("returns every class when the search is %s", async (_label, query) => {
+    expect(await search(teacher, query)).toEqual([
+      "Algebra One",
+      "C++ (Intro)",
+      "Cell Biology",
+    ]);
+  });
+
+  it("uses only the first 100 characters", async () => {
+    const name = "x".repeat(100);
+    await createClass(teacher, name, "Long");
+    expect(await search(teacher, { q: `${name}yyy` })).toEqual([name]);
   });
 });
