@@ -7,6 +7,7 @@ import {
   forgetPassword,
   verifyOTP,
   resetPassword,
+  changePassword,
   getCurrentUser,
   refreshAccessToken,
 } from "../controllers/auth.controller.js";
@@ -21,6 +22,7 @@ import {
   forgetPasswordSchema,
   verifyOTPSchema,
   resetPasswordSchema,
+  changePasswordSchema,
 } from "../schemas/validationSchemas.js";
 
 const router = express.Router();
@@ -41,6 +43,14 @@ router.post(
   authLimiter,
   validate(resetPasswordSchema),
   resetPassword,
+);
+
+router.post(
+  "/change-password",
+  authenticate,
+  authLimiter,
+  validate(changePasswordSchema),
+  changePassword,
 );
 
 router.get("/me", authenticate, getCurrentUser);

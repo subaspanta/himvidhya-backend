@@ -7,6 +7,7 @@ import {
   loginUserService,
   registerUserService,
   resetPasswordService,
+  changePasswordService,
   verifyOTPService,
   logoutUserService,
   getCurrentUserService,
@@ -17,11 +18,8 @@ import { sendOTPEmail } from "../utils/email.js";
 import { createdResponse, successResponse } from "../utils/responseParser.js";
 import asyncHandler from "../helpers/asyncHandler.js";
 
-const register = asyncHandler(async (req, res) => {
-  const { name, email, password, role } = req.body;
-
-  const { user } = await registerUserService({ name, email, password, role });
-
+// Signs new tokens, saves the refresh-token hash and sets both cookies.
+const startSession = async (res, user) => {
   const accessToken = signAccessToken({ userId: user._id, role: user.role });
   const refreshToken = signRefreshToken({ userId: user._id });
 
@@ -29,21 +27,31 @@ const register = asyncHandler(async (req, res) => {
   user.refreshToken = await bcrypt.hash(refreshToken, 10);
   await user.save();
 
-  res.cookie("accessToken", accessToken, {
+  const cookieOptions = {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
+  };
+
+  res.cookie("accessToken", accessToken, {
+    ...cookieOptions,
     maxAge: 15 * 60 * 1000, // 15 minutes
     path: "/",
   });
 
   res.cookie("refreshToken", refreshToken, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
+    ...cookieOptions,
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
     path: "/api/v1/auth/refresh-token",
   });
+};
+
+const register = asyncHandler(async (req, res) => {
+  const { name, email, password, role } = req.body;
+
+  const { user } = await registerUserService({ name, email, password, role });
+
+  await startSession(res, user);
 
   logger.info(`User registered: ${email} (ID: ${user._id})`);
 
@@ -59,28 +67,7 @@ const login = asyncHandler(async (req, res) => {
 
   const { user } = await loginUserService({ email, password });
 
-  const accessToken = signAccessToken({ userId: user._id, role: user.role });
-  const refreshToken = signRefreshToken({ userId: user._id });
-
-  // Store only the refresh-token hash.
-  user.refreshToken = await bcrypt.hash(refreshToken, 10);
-  await user.save();
-
-  res.cookie("accessToken", accessToken, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
-    maxAge: 15 * 60 * 1000, // 15 minutes
-    path: "/",
-  });
-
-  res.cookie("refreshToken", refreshToken, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
-    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-    path: "/api/v1/auth/refresh-token", // optional hardening
-  });
+  await startSession(res, user);
 
   return successResponse(res, { user: user.toJSON() }, "Login successful");
 });
@@ -142,27 +129,7 @@ const resetPassword = asyncHandler(async (req, res) => {
 
   const user = await resetPasswordService(email, otp, password);
 
-  const accessToken = signAccessToken({ userId: user._id, role: user.role });
-  const refreshToken = signRefreshToken({ userId: user._id });
-
-  user.refreshToken = await bcrypt.hash(refreshToken, 10);
-  await user.save();
-
-  res.cookie("accessToken", accessToken, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
-    maxAge: 15 * 60 * 1000, // 15 minutes
-    path: "/",
-  });
-
-  res.cookie("refreshToken", refreshToken, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
-    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-    path: "/api/v1/auth/refresh-token",
-  });
+  await startSession(res, user);
 
   logger.info(
     `Password reset successful for user: ${user.email} (ID: ${user._id})`,
@@ -173,6 +140,23 @@ const resetPassword = asyncHandler(async (req, res) => {
     { user: user.toJSON() },
     "Password updated successfully",
   );
+});
+
+const changePassword = asyncHandler(async (req, res) => {
+  const { currentPassword, newPassword } = req.body;
+
+  const user = await changePasswordService(
+    req.auth.userId,
+    currentPassword,
+    newPassword,
+  );
+
+  // Older tokens are now stale, so give this device a new session.
+  await startSession(res, user);
+
+  logger.info(`Password changed for user ID: ${user._id}`);
+
+  return successResponse(res, null, "Password changed successfully");
 });
 
 const getCurrentUser = asyncHandler(async (req, res) => {
@@ -221,6 +205,7 @@ export {
   forgetPassword,
   verifyOTP,
   resetPassword,
+  changePassword,
   getCurrentUser,
   refreshAccessToken,
 };

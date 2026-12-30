@@ -25,12 +25,14 @@ const passwordSchema = z
     PASSWORD_RULES.mustInclude.symbol.message,
   );
 
+const nameSchema = z
+  .string()
+  .trim()
+  .min(2, "Name must be at least 2 characters")
+  .max(50, "Name must not exceed 50 characters");
+
 const registerSchema = z.object({
-  name: z
-    .string()
-    .min(2, "Name must be at least 2 characters")
-    .max(50, "Name must not exceed 50 characters")
-    .trim(),
+  name: nameSchema,
   email: emailSchema,
   password: passwordSchema,
   role: z.enum(["student", "teacher"], {
@@ -66,6 +68,13 @@ const resetPasswordSchema = z.object({
     .regex(/^\d{6}$/, "OTP must contain only numbers"),
   password: passwordSchema,
 });
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, "Current password is required"),
+  newPassword: passwordSchema,
+});
+
+const updateProfileSchema = z.object({ name: nameSchema });
 
 const joinClassSchema = z.object({
   code: z
@@ -280,6 +289,8 @@ export {
   forgetPasswordSchema,
   verifyOTPSchema,
   resetPasswordSchema,
+  changePasswordSchema,
+  updateProfileSchema,
   emailSchema,
   passwordSchema,
   joinClassSchema,

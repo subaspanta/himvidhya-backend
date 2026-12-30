@@ -11,4 +11,18 @@ const getCurrentUserService = async (userId) => {
   return user;
 };
 
-export { getCurrentUserService };
+const updateCurrentUserService = async (userId, { name }) => {
+  const user = await User.findByIdAndUpdate(
+    userId,
+    { $set: { name } },
+    { new: true, runValidators: true },
+  );
+
+  if (!user) {
+    throw new NotFoundError("User not found");
+  }
+
+  return user;
+};
+
+export { getCurrentUserService, updateCurrentUserService };

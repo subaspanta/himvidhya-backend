@@ -1,7 +1,11 @@
 import User from "../models/User.model.js";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
-import { ConflictError, AuthenticationError } from "../utils/error/errors.js";
+import {
+  AuthenticationError,
+  BadRequestError,
+  ConflictError,
+} from "../utils/error/errors.js";
 import { verifyRefreshToken } from "../config/jwt.js";
 
 const MAX_OTP_ATTEMPTS = 5;
@@ -114,6 +118,26 @@ const resetPasswordService = async (email, otp, newPassword) => {
   return user;
 };
 
+const changePasswordService = async (userId, currentPassword, newPassword) => {
+  const user = await User.findById(userId);
+  if (!user) throw new AuthenticationError("User not found");
+
+  // 400, not 401: the session is valid, only the submitted password is wrong.
+  if (!(await user.comparePassword(currentPassword))) {
+    throw new BadRequestError("Current password is incorrect");
+  }
+
+  user.passwordHash = newPassword;
+  user.passwordChangedAt = new Date();
+  // A reset code requested earlier must not undo this change.
+  user.resetPasswordOTP = undefined;
+  user.resetPasswordOTPExpires = undefined;
+
+  await user.save();
+
+  return user;
+};
+
 const logoutUserService = async (userId) => {
   if (!userId) return null;
 
@@ -168,6 +192,7 @@ export {
   forgetPasswordService,
   verifyOTPService,
   resetPasswordService,
+  changePasswordService,
   logoutUserService,
   getCurrentUserService,
   refreshAccessTokenService,

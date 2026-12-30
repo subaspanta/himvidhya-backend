@@ -209,7 +209,9 @@ student member.
 | POST   | `/auth/forget-password` | Public    | Email a reset code                 |
 | POST   | `/auth/verify-otp`      | Public    | Check a reset code                 |
 | POST   | `/auth/reset-password`  | Public    | Set a new password with a code     |
+| POST   | `/auth/change-password` | Logged in | Change the password; signs out other devices |
 | GET    | `/auth/me`, `/users/me` | Logged in | Get the current user               |
+| PATCH  | `/users/me`             | Logged in | Change your own name               |
 
 ### Classes and membership
 
