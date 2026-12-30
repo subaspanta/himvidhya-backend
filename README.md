@@ -191,7 +191,7 @@ erDiagram
 | Permissions     | Role checks on routes, then ownership and membership checks in services                          |
 | Input           | Request bodies validated with Zod                                                               |
 | Files           | Private bucket, short-lived links, and storage keys left out of read responses                  |
-| Abuse           | Separate rate limits for authentication, refresh, posting, and uploads                           |
+| Abuse           | Rate limits per user, so a shared school network is not blocked, with extra limits per account for sign-in and reset codes |
 
 ## Endpoints
 
@@ -289,6 +289,10 @@ You need Node.js 24, npm 11, and Docker.
 
    See `.env.example` for the storage and logging settings. Password reset
    emails also need `EMAIL_SENDER_USER` and `EMAIL_SENDER_PASSWORD`.
+
+   When the API runs behind a proxy or load balancer, set `TRUST_PROXY_HOPS`
+   to the number of proxies, usually `1`. Without it, every visitor appears to
+   have the proxy's address and shares one rate limit. Leave it unset locally.
 
 3. Start MongoDB and MinIO in Docker, then the API:
 
