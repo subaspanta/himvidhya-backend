@@ -26,10 +26,13 @@ import {
 import userRoutes from "./routes/user.route.js";
 import { apiLimiter } from "./middleware/rateLimiter.middleware.js";
 import { getVersionedPath } from "./config/apiVersion.js";
+import { parseTrustProxy } from "./config/trustProxy.js";
 
 dotenv.config();
 
 const app = express();
+
+app.set("trust proxy", parseTrustProxy(process.env.TRUST_PROXY_HOPS));
 
 app.use(helmet());
 app.use(
