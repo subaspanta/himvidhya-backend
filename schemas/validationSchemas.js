@@ -34,8 +34,10 @@ const registerSchema = z.object({
   email: emailSchema,
   password: passwordSchema,
   role: z.enum(["student", "teacher"], {
-    required_error: "Role is required",
-    invalid_type_error: "Role must be either student or teacher",
+    error: (issue) =>
+      issue.input === undefined
+        ? "Role is required"
+        : "Role must be either student or teacher",
   }),
 });
 
