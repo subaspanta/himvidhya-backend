@@ -29,6 +29,7 @@ import {
   clampLimit,
   buildPageMeta,
 } from "../utils/cursor.js";
+import { buildSearchPattern } from "../utils/searchPattern.js";
 
 const DEFAULT_MATERIAL_PAGE_SIZE = 20; // API Contract §5.2 (D14)
 const MATERIAL_SORT = { createdAt: -1, _id: -1 };
@@ -130,9 +131,8 @@ const listMaterialsService = async (
   if (decoded) {
     conditions.push(buildCursorQuery({ cursor: decoded, direction: "desc" }));
   }
-  if (q && q.trim()) {
-    const escaped = q.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const pattern = new RegExp(escaped, "i");
+  const pattern = buildSearchPattern(q);
+  if (pattern) {
     conditions.push({
       $or: [
         { title: pattern },

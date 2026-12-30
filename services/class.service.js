@@ -18,6 +18,7 @@ import {
   assertClassWritable,
   ownerIdOf,
 } from "./guards/class.guards.js";
+import { buildSearchPattern } from "../utils/searchPattern.js";
 
 // Bound list queries to prevent pathological responses.
 const SAFETY_LIMIT = 500;
@@ -312,7 +313,7 @@ const getTeacherJoinRequestsCountService = async (teacherId) => {
   return count;
 };
 
-const getMyClassesService = async (userId) => {
+const getMyClassesService = async (userId, q) => {
   if (!userId) {
     throw new AuthenticationError("User ID required");
   }
@@ -323,9 +324,16 @@ const getMyClassesService = async (userId) => {
     status: "active",
   }).distinct("classId");
 
-  const classes = await Class.find({
-    $or: [{ owner: userId }, { _id: { $in: memberClassIds } }],
-  })
+  // Separate conditions, so a search can only narrow the user's own classes.
+  const conditions = [
+    { $or: [{ owner: userId }, { _id: { $in: memberClassIds } }] },
+  ];
+  const pattern = buildSearchPattern(q);
+  if (pattern) {
+    conditions.push({ $or: [{ name: pattern }, { subject: pattern }] });
+  }
+
+  const classes = await Class.find({ $and: conditions })
     .select(
       "name subject description college semester joinCode owner createdAt updatedAt status",
     )
