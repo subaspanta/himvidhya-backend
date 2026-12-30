@@ -4,9 +4,32 @@ import bcrypt from "bcryptjs";
 import { ConflictError, AuthenticationError } from "../utils/error/errors.js";
 import { verifyRefreshToken } from "../config/jwt.js";
 
+const MAX_OTP_ATTEMPTS = 5;
+
 function hashOTP(otp) {
   return crypto.createHash("sha256").update(otp).digest("hex");
 }
+
+// Counts the attempt before comparing, so parallel guesses share one limit.
+const checkOTP = async (email, otp) => {
+  const user = await User.findOneAndUpdate(
+    {
+      email,
+      resetPasswordOTP: { $type: "string" },
+      resetPasswordOTPExpires: { $gt: new Date() },
+      // $not also matches codes issued before this field existed.
+      resetPasswordOTPAttempts: { $not: { $gte: MAX_OTP_ATTEMPTS } },
+    },
+    { $inc: { resetPasswordOTPAttempts: 1 } },
+    { new: true },
+  );
+
+  if (!user || user.resetPasswordOTP !== hashOTP(otp)) {
+    throw new AuthenticationError("Invalid or expired OTP");
+  }
+
+  return user;
+};
 
 const registerUserService = async ({ name, email, password, role }) => {
   const existingUser = await User.findOne({ email });
@@ -50,36 +73,40 @@ const forgetPasswordService = async (email) => {
 
   user.resetPasswordOTP = hashOTP(otp);
   user.resetPasswordOTPExpires = Date.now() + 10 * 60 * 1000; // 10 minutes
+  user.resetPasswordOTPAttempts = 0;
 
   await user.save();
   return otp;
 };
 
 const verifyOTPService = async (email, otp) => {
-  // Matching the hash and expiry prevents OTP reuse after timeout.
-  const user = await User.findOne({
-    email,
-    resetPasswordOTP: hashOTP(otp),
-    resetPasswordOTPExpires: { $gt: Date.now() },
-  });
+  const user = await checkOTP(email, otp);
 
-  if (!user) throw new AuthenticationError("Invalid or expired OTP");
+  // Only wrong guesses use up the limit; the reset step checks the code again.
+  await User.updateOne(
+    { _id: user._id, resetPasswordOTP: user.resetPasswordOTP },
+    { $inc: { resetPasswordOTPAttempts: -1 } },
+  );
+
   return { valid: true, userId: user._id };
 };
 
 const resetPasswordService = async (email, otp, newPassword) => {
-  // Validate the OTP before changing the password.
-  const user = await User.findOne({
-    email,
-    resetPasswordOTP: hashOTP(otp),
-    resetPasswordOTPExpires: { $gt: Date.now() },
-  });
+  const { _id, resetPasswordOTP } = await checkOTP(email, otp);
+
+  // Consume the code first, so it can change the password only once.
+  const user = await User.findOneAndUpdate(
+    { _id, resetPasswordOTP },
+    {
+      $unset: { resetPasswordOTP: 1, resetPasswordOTPExpires: 1 },
+      $set: { resetPasswordOTPAttempts: 0 },
+    },
+    { new: true },
+  );
 
   if (!user) throw new AuthenticationError("Invalid or expired OTP");
 
   user.passwordHash = newPassword;
-  user.resetPasswordOTP = undefined;
-  user.resetPasswordOTPExpires = undefined;
   user.passwordChangedAt = new Date();
 
   await user.save();
@@ -123,7 +150,7 @@ const refreshAccessTokenService = async (token) => {
 
   // JWT validity is not enough; the token must still match the stored hash.
   const user = await User.findById(payload.userId);
-  if (!user || !user.refreshToken) {
+  if (!user || !user.refreshToken || user.isTokenStale(payload.iat)) {
     throw new AuthenticationError("Invalid refresh token");
   }
 

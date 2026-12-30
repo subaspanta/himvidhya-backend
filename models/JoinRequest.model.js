@@ -46,6 +46,11 @@ joinRequestSchema.index({ class: 1, status: 1 });
 joinRequestSchema.index({ user: 1, status: 1 });
 // Check if a request already exists from this user for this class
 joinRequestSchema.index({ class: 1, user: 1 });
+// Allow one pending request per student and class; resolved ones are history
+joinRequestSchema.index(
+  { user: 1, class: 1 },
+  { unique: true, partialFilterExpression: { status: "pending" } },
+);
 
 export default mongoose.models.JoinRequest ||
   mongoose.model("JoinRequest", joinRequestSchema);

@@ -44,6 +44,10 @@ const userSchema = new mongoose.Schema(
     },
     resetPasswordOTP: String,
     resetPasswordOTPExpires: Date,
+    resetPasswordOTPAttempts: {
+      type: Number,
+      default: 0,
+    },
     passwordChangedAt: Date,
     roleChangedAt: Date,
   },
@@ -56,21 +60,23 @@ userSchema.index({ role: 1 });
 userSchema.index({ resetPasswordOTP: 1 });
 
 // Hash password before saving
-userSchema.pre("save", async function (next) {
-  if (!this.isModified("passwordHash")) return next();
+userSchema.pre("save", async function () {
+  if (!this.isModified("passwordHash")) return;
 
-  try {
-    const salt = await bcrypt.genSalt(10);
-    this.passwordHash = await bcrypt.hash(this.passwordHash, salt);
-    next();
-  } catch (error) {
-    next(error);
-  }
+  const salt = await bcrypt.genSalt(10);
+  this.passwordHash = await bcrypt.hash(this.passwordHash, salt);
 });
 
 // Compare entered password with stored hash
 userSchema.methods.comparePassword = async function (enteredPassword) {
   return await bcrypt.compare(enteredPassword, this.passwordHash);
+};
+
+// True when a JWT was issued before the last password change.
+// `issuedAt` is the token's `iat` claim, in whole seconds.
+userSchema.methods.isTokenStale = function (issuedAt) {
+  if (!this.passwordChangedAt) return false;
+  return issuedAt < Math.floor(this.passwordChangedAt.getTime() / 1000);
 };
 
 // Remove sensitive fields when serializing to JSON
@@ -80,6 +86,7 @@ userSchema.methods.toJSON = function () {
   delete obj.refreshToken;
   delete obj.resetPasswordOTP;
   delete obj.resetPasswordOTPExpires;
+  delete obj.resetPasswordOTPAttempts;
   delete obj.passwordChangedAt;
   delete obj.roleChangedAt;
   delete obj.__v;

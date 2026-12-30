@@ -76,6 +76,41 @@ const createClassService = async ({ name, subject, description }, userId) => {
   return toClassCard(newClass, 0);
 };
 
+const DUPLICATE_KEY = 11000;
+
+// Resolves a request only while it is still pending, so a simultaneous approve
+// and reject cannot both succeed.
+const resolvePendingRequest = async (requestId, teacherId, status) => {
+  const resolved = await JoinRequest.findOneAndUpdate(
+    { _id: requestId, status: "pending" },
+    {
+      $set: { status, resolvedAt: new Date(), resolvedBy: teacherId },
+      ...(status === "rejected" && { $inc: { rejectionCount: 1 } }),
+    },
+    { new: true },
+  );
+
+  if (!resolved) {
+    throw new ConflictError("This request has already been resolved");
+  }
+
+  return resolved;
+};
+
+// Undoes an approval whose membership write failed.
+const reopenApprovedRequest = async (requestId) => {
+  try {
+    await JoinRequest.updateOne(
+      { _id: requestId, status: "approved" },
+      { $set: { status: "pending", resolvedAt: null, resolvedBy: null } },
+    );
+  } catch (error) {
+    if (error.code !== DUPLICATE_KEY) throw error;
+    // The student already sent a newer pending request, which replaces this one.
+    await JoinRequest.deleteOne({ _id: requestId, status: "approved" });
+  }
+};
+
 // Create a pending join request for a student.
 const joinClassService = async (code, userId) => {
   if (!code || !userId) {
@@ -116,15 +151,20 @@ const joinClassService = async (code, userId) => {
     );
   }
 
-  // Store the pending request.
-  const joinRequest = await JoinRequest.create({
-    class: classDoc._id,
-    user: userId,
-    type: "request",
-    status: "pending",
-  });
-
-  return joinRequest;
+  // The unique index catches simultaneous requests that pass the check above.
+  try {
+    return await JoinRequest.create({
+      class: classDoc._id,
+      user: userId,
+      type: "request",
+      status: "pending",
+    });
+  } catch (error) {
+    if (error.code !== DUPLICATE_KEY) throw error;
+    throw new ConflictError(
+      "You already have a pending request for this class",
+    );
+  }
 };
 
 // Approve a request and activate class membership.
@@ -173,20 +213,25 @@ const approveJoinRequestService = async (requestId, teacherId) => {
     throw new ConflictError("User is already a member of this class");
   }
 
-  // Reactivate an old row instead of creating a duplicate.
-  await ClassMember.findOneAndUpdate(
-    { classId: classDoc._id, userId: joinRequest.user },
-    { $set: { status: "active", joinedAt: new Date() } },
-    { upsert: true, setDefaultsOnInsert: true },
+  const approved = await resolvePendingRequest(
+    requestId,
+    teacherId,
+    "approved",
   );
 
-  // Mark the request resolved.
-  joinRequest.status = "approved";
-  joinRequest.resolvedAt = new Date();
-  joinRequest.resolvedBy = teacherId;
-  await joinRequest.save();
+  // Reactivate an old row instead of creating a duplicate.
+  try {
+    await ClassMember.findOneAndUpdate(
+      { classId: classDoc._id, userId: joinRequest.user },
+      { $set: { status: "active", joinedAt: new Date() } },
+      { upsert: true, setDefaultsOnInsert: true },
+    );
+  } catch (error) {
+    await reopenApprovedRequest(requestId);
+    throw error;
+  }
 
-  return joinRequest;
+  return approved;
 };
 
 // Reject a pending join request.
@@ -218,14 +263,7 @@ const rejectJoinRequestService = async (requestId, teacherId) => {
 
   // Rejection is allowed on archived classes; approval is not.
 
-  // Mark request as rejected and increment rejection count
-  joinRequest.status = "rejected";
-  joinRequest.resolvedAt = new Date();
-  joinRequest.resolvedBy = teacherId;
-  joinRequest.rejectionCount += 1;
-  await joinRequest.save();
-
-  return joinRequest;
+  return resolvePendingRequest(requestId, teacherId, "rejected");
 };
 
 // Get all pending join requests for all classes owned by a teacher
